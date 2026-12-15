@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { View, Text, StyleSheet, Modal, TouchableOpacity, Image, Pressable } from 'react-native'
+import { View, Text, StyleSheet, Modal, TouchableOpacity, Image, Pressable, Alert } from 'react-native'
 import MapLibreGL from '@maplibre/maplibre-react-native'
 import * as Location from 'expo-location'
 import { useRouter, useFocusEffect } from 'expo-router'
@@ -16,6 +16,25 @@ import { BatteryBadge } from '../../src/presentation/components/BatteryBadge'
 import { Icon } from '../../src/presentation/components/Icon'
 import { Colors, Typography, Spacing, Radius, Shadow, OSM_MAP_STYLE } from '../../constants'
 import type { Scooter, LockState } from '../../src/domain/entities'
+import { ScooterRepositoryImpl } from '../../src/data/repositories/ScooterRepositoryImpl'
+
+const scooterRepo = new ScooterRepositoryImpl()
+
+// Mensajes para los códigos de error del backend al iniciar un viaje.
+const START_TRIP_ERRORS: Record<string, string> = {
+  scooter_did_not_respond: 'El scooter no respondió. Intenta de nuevo o prueba con otro.',
+  scooter_not_connected: 'El scooter no tiene conexión en este momento. Prueba con otro.',
+  scooter_not_available: 'Ese scooter ya no está disponible.',
+  scooter_not_found: 'No encontramos ese scooter.',
+  you_already_have_an_active_trip: 'Ya tienes un viaje en curso.',
+}
+
+function startTripErrorMessage(e: any): string {
+  const code = e?.response?.data?.error
+  if (code && START_TRIP_ERRORS[code]) return START_TRIP_ERRORS[code]
+  if (!e?.response) return 'No pudimos conectar con el servidor. Revisa tu conexión.'
+  return 'No pudimos iniciar el arriendo. Intenta de nuevo.'
+}
 
 const LOGO = require('../../assets/logo-exwood.png')
 // Radio (en dp) alrededor de un pin dentro del cual un toque en el mapa cuenta
@@ -35,6 +54,13 @@ export default function MapScreen() {
   const cameraRef = useRef<MapLibreGL.Camera>(null)
   const mapRef = useRef<MapLibreGL.MapViewRef>(null)
   const lastMarkerPressRef = useRef(0)
+  // Arriendo por código (botón "Ingresar código")
+  const [showCodeModal, setShowCodeModal] = useState(false)
+  const [codeInput, setCodeInput] = useState('')
+  const [codeError, setCodeError] = useState<string | null>(null)
+  const [codeLoading, setCodeLoading] = useState(false)
+  const [codeScooterId, setCodeScooterId] = useState<number | null>(null)
+  const [startingByCode, setStartingByCode] = useState(false)
   const { scooters, selectedScooter, selectedCity, loadCities, loadScooters, selectScooter, isUnlocking, unlockError, clearUnlockError, updateScooterFromSocket } = useScooterStore()
   const {
     startTrip, checkActiveTrip,
@@ -176,25 +202,81 @@ export default function MapScreen() {
     }
   }
 
+  // Inicia el viaje del scooter seleccionado. Retorna un mensaje de error
+  // para mostrar, o null si partió (o si se derivó a la billetera).
+  async function startSelectedTrip(): Promise<string | null> {
+    if (!selectedScooter) return null
+    try {
+      await startTrip(selectedScooter.id)
+    } catch (e: any) {
+      if (e?.response?.data?.error !== 'negative_balance') return startTripErrorMessage(e)
+      router.push({ pathname: '/(app)/wallet', params: { negativeBalance: '1' } })
+    }
+    setShowUnlockModal(false)
+    setUnlockCode('')
+    setCodeScooterId(null)
+    selectScooter(null)
+    return null
+  }
+
+  // Flujo desde el mapa: pide el código en el modal antes de iniciar.
   async function handleUnlock() {
     if (!selectedScooter || !unlockCode.trim()) return
     setTripError(null)
+    setTripError(await startSelectedTrip())
+  }
+
+  // Flujo "Ingresar código": el scooter ya se identificó por su código, así
+  // que "Desbloquear" inicia el viaje directo.
+  async function handleUnlockPress() {
+    if (!selectedScooter) return
+    if (selectedScooter.id !== codeScooterId) { setShowUnlockModal(true); return }
+    setStartingByCode(true)
+    const error = await startSelectedTrip()
+    setStartingByCode(false)
+    if (error) Alert.alert('No se pudo iniciar el arriendo', error)
+  }
+
+  async function handleCodeSubmit() {
+    const code = codeInput.trim()
+    if (!code || codeLoading) return
+    setCodeLoading(true)
+    setCodeError(null)
     try {
-      await startTrip(selectedScooter.id)
-      setShowUnlockModal(false)
-      setUnlockCode('')
-      selectScooter(null)
-    } catch (e: any) {
-      const errCode = e?.response?.data?.error
-      if (errCode === 'negative_balance') {
-        setShowUnlockModal(false)
-        setUnlockCode('')
-        selectScooter(null)
-        router.push({ pathname: '/(app)/wallet', params: { negativeBalance: '1' } })
+      const scooter = await scooterRepo.getScooterByCode(code)
+      if (scooter.status !== 'available') {
+        setCodeError('Ese scooter no está disponible en este momento.')
         return
       }
-      setTripError(errCode ?? 'Error al iniciar arriendo')
+      setShowCodeModal(false)
+      setCodeInput('')
+      setCodeScooterId(scooter.id)
+      selectScooter(scooter)
+      const hasPosition = scooter.latitude != null && scooter.longitude != null &&
+        !(scooter.latitude === 0 && scooter.longitude === 0)
+      if (hasPosition) {
+        cameraRef.current?.setCamera({
+          centerCoordinate: [scooter.longitude!, scooter.latitude!],
+          zoomLevel: 16,
+          animationDuration: 500,
+        })
+      }
+    } catch (e: any) {
+      const status = e?.response?.status
+      setCodeError(
+        status === 404 || status === 400 ? 'No encontramos un scooter con ese código.'
+          : !e?.response ? 'No pudimos conectar con el servidor. Revisa tu conexión.'
+          : 'No pudimos buscar el scooter. Intenta de nuevo.'
+      )
+    } finally {
+      setCodeLoading(false)
     }
+  }
+
+  function closeCodeModal() {
+    setShowCodeModal(false)
+    setCodeInput('')
+    setCodeError(null)
   }
 
   async function handleEndTrip() {
@@ -212,6 +294,7 @@ export default function MapScreen() {
     if (activeTrip) return
     if (scooter.status !== 'available') return
     lastMarkerPressRef.current = Date.now()
+    setCodeScooterId(null)
     selectScooter(scooter)
     if (scooter.longitude != null && scooter.latitude != null) {
       cameraRef.current?.setCamera({
@@ -380,12 +463,19 @@ export default function MapScreen() {
             <TouchableOpacity style={styles.btnSecondary} onPress={() => selectScooter(null)}>
               <Text style={styles.btnSecondaryText}>Cerrar</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.btnPrimary} onPress={() => setShowUnlockModal(true)}>
-              <Text style={styles.btnPrimaryText}>Desbloquear</Text>
+            <TouchableOpacity style={styles.btnPrimary} onPress={handleUnlockPress} disabled={startingByCode}>
+              <Text style={styles.btnPrimaryText}>{startingByCode ? 'Desbloqueando…' : 'Desbloquear'}</Text>
             </TouchableOpacity>
           </View>
           <Text style={styles.tariff}>Tarifa: ${pricePerMinute}/min + IVA</Text>
         </View>
+      )}
+
+      {!activeTrip && !selectedScooter && (
+        <TouchableOpacity style={[styles.codeButton, Shadow.sheet]} onPress={() => setShowCodeModal(true)}>
+          <Icon name="scooter-line" size={24} color={Colors.bg.primary} />
+          <Text style={styles.codeButtonText}>Ingresar código del scooter</Text>
+        </TouchableOpacity>
       )}
 
       {activeTrip && (
@@ -445,6 +535,28 @@ export default function MapScreen() {
             {tripError && <Text style={styles.errorText}>{tripError}</Text>}
             <Button label="Confirmar" onPress={handleUnlock} loading={isUnlocking} />
             <Button label="Cancelar" variant="ghost" onPress={() => { setShowUnlockModal(false); setUnlockCode(''); setTripError(null); clearUnlockError() }} />
+          </View>
+        </View>
+      </Modal>
+
+      <Modal visible={showCodeModal} transparent animationType="fade" onRequestClose={closeCodeModal}>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, Shadow.card]}>
+            <Text style={styles.modalTitle}>Ingresa el código del scooter</Text>
+            <Text style={styles.modalBody}>Es el número que aparece en el scooter. Por ejemplo: 4.</Text>
+            <Input
+              value={codeInput}
+              onChangeText={(t) => { setCodeInput(t); setCodeError(null) }}
+              placeholder="Ej: 4"
+              keyboardType="number-pad"
+              maxLength={12}
+              autoFocus
+              returnKeyType="done"
+              onSubmitEditing={handleCodeSubmit}
+              error={codeError ?? undefined}
+            />
+            <Button label="Buscar scooter" onPress={handleCodeSubmit} loading={codeLoading} />
+            <Button label="Cancelar" variant="ghost" onPress={closeCodeModal} />
           </View>
         </View>
       </Modal>
@@ -592,6 +704,16 @@ const styles = StyleSheet.create({
   },
   btnPrimaryText: { fontSize: Typography.size.md, fontWeight: Typography.weight.bold, color: Colors.bg.primary },
   tariff: { fontSize: Typography.size.xs, color: Colors.white[60], textAlign: 'center' },
+
+  // Botón "Ingresar código": sobre la barra de navegación, donde aparece la ficha
+  codeButton: {
+    position: 'absolute', bottom: 104, left: Spacing.lg, right: Spacing.lg,
+    backgroundColor: Colors.green[500],
+    borderRadius: Radius.pill,
+    paddingVertical: 18,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: Spacing.sm,
+  },
+  codeButtonText: { fontSize: Typography.size.md, fontWeight: Typography.weight.bold, color: Colors.bg.primary },
 
   tripHeader: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   tripBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },

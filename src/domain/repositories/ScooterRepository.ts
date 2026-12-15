@@ -16,6 +16,8 @@ export type UnlockError =
 export interface ScooterRepository {
   getScooters(params: GetScootersParams): Promise<Scooter[]>
   getScooterById(id: number): Promise<Scooter>
+  /** Busca por el código visible en el scooter: "4", "004" o "EWOOD-004". */
+  getScooterByCode(code: string): Promise<Scooter>
   unlock(scooterId: number, code: string): Promise<void>
   lock(scooterId: number): Promise<void>
 }

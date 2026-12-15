@@ -19,6 +19,11 @@ export class ScooterRepositoryImpl implements ScooterRepository {
     return this.mapScooter(data)
   }
 
+  async getScooterByCode(code: string): Promise<Scooter> {
+    const { data } = await apiClient.get(`/api/scooters/code/${encodeURIComponent(code.trim())}`)
+    return this.mapScooter(data)
+  }
+
   async unlock(scooterId: number, code: string): Promise<void> {
     await apiClient.post(`/api/scooters/${scooterId}/unlock`, { code })
   }
