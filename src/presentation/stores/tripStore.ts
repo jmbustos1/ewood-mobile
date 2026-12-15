@@ -17,7 +17,7 @@ interface TripState {
   error: string | null
 
   checkActiveTrip: () => Promise<Trip | null>
-  startTrip: (scooterId: number) => Promise<Trip>
+  startTrip: (scooterId: number, scooterCode: string) => Promise<Trip>
   endTrip: (params: EndTripParams) => Promise<TripSummary>
   loadHistory: () => Promise<void>
   clearError: () => void
@@ -39,10 +39,10 @@ export const useTripStore = create<TripState>((set, get) => ({
     return trip
   },
 
-  startTrip: async (scooterId) => {
+  startTrip: async (scooterId, scooterCode) => {
     set({ isLoading: true, error: null })
     try {
-      const trip = await repo.startTrip(scooterId)
+      const trip = await repo.startTrip(scooterId, scooterCode)
       // Ancla LOCAL al instante en que respondió el backend con éxito.
       // El timer del componente usa esto en vez del startedAt del server.
       set({ activeTrip: trip, activeTripLocalStartMs: Date.now() })

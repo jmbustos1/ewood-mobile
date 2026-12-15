@@ -3,9 +3,9 @@ import type { Trip, TripSummary } from '../../domain/entities'
 import { apiClient } from '../api/apiClient'
 
 export class TripRepositoryImpl implements TripRepository {
-  async startTrip(scooterId: number): Promise<Trip> {
+  async startTrip(scooterId: number, scooterCode: string): Promise<Trip> {
     // Timeout largo: el backend espera ACK del hardware (hasta 25s)
-    const { data } = await apiClient.post('/api/trips', { scooter_id: scooterId }, { timeout: 35000 })
+    const { data } = await apiClient.post('/api/trips', { scooter_id: scooterId, scooter_code: scooterCode }, { timeout: 35000 })
     return this.mapTrip(data.trip ?? data)
   }
 

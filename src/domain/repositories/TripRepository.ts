@@ -7,7 +7,8 @@ export interface EndTripParams {
 }
 
 export interface TripRepository {
-  startTrip(scooterId: number): Promise<Trip>
+  /** scooterCode: código que escribió el usuario; el backend verifica que corresponda al scooter. */
+  startTrip(scooterId: number, scooterCode: string): Promise<Trip>
   endTrip(params: EndTripParams): Promise<TripSummary>
   getActiveTrip(): Promise<Trip | null>
   getTripHistory(): Promise<Trip[]>

@@ -26,6 +26,7 @@ const START_TRIP_ERRORS: Record<string, string> = {
   scooter_not_connected: 'El scooter no tiene conexión en este momento. Prueba con otro.',
   scooter_not_available: 'Ese scooter ya no está disponible.',
   scooter_not_found: 'No encontramos ese scooter.',
+  invalid_scooter_code: 'El código no corresponde a este scooter. Revisa el número que aparece en el scooter.',
   you_already_have_an_active_trip: 'Ya tienes un viaje en curso.',
 }
 
@@ -60,6 +61,7 @@ export default function MapScreen() {
   const [codeError, setCodeError] = useState<string | null>(null)
   const [codeLoading, setCodeLoading] = useState(false)
   const [codeScooterId, setCodeScooterId] = useState<number | null>(null)
+  const [codeForTrip, setCodeForTrip] = useState('')
   const [startingByCode, setStartingByCode] = useState(false)
   const { scooters, selectedScooter, selectedCity, loadCities, loadScooters, selectScooter, isUnlocking, unlockError, clearUnlockError, updateScooterFromSocket } = useScooterStore()
   const {
@@ -204,10 +206,10 @@ export default function MapScreen() {
 
   // Inicia el viaje del scooter seleccionado. Retorna un mensaje de error
   // para mostrar, o null si partió (o si se derivó a la billetera).
-  async function startSelectedTrip(): Promise<string | null> {
+  async function startSelectedTrip(scooterCode: string): Promise<string | null> {
     if (!selectedScooter) return null
     try {
-      await startTrip(selectedScooter.id)
+      await startTrip(selectedScooter.id, scooterCode)
     } catch (e: any) {
       if (e?.response?.data?.error !== 'negative_balance') return startTripErrorMessage(e)
       router.push({ pathname: '/(app)/wallet', params: { negativeBalance: '1' } })
@@ -223,7 +225,7 @@ export default function MapScreen() {
   async function handleUnlock() {
     if (!selectedScooter || !unlockCode.trim()) return
     setTripError(null)
-    setTripError(await startSelectedTrip())
+    setTripError(await startSelectedTrip(unlockCode.trim()))
   }
 
   // Flujo "Ingresar código": el scooter ya se identificó por su código, así
@@ -232,7 +234,7 @@ export default function MapScreen() {
     if (!selectedScooter) return
     if (selectedScooter.id !== codeScooterId) { setShowUnlockModal(true); return }
     setStartingByCode(true)
-    const error = await startSelectedTrip()
+    const error = await startSelectedTrip(codeForTrip)
     setStartingByCode(false)
     if (error) Alert.alert('No se pudo iniciar el arriendo', error)
   }
@@ -251,6 +253,7 @@ export default function MapScreen() {
       setShowCodeModal(false)
       setCodeInput('')
       setCodeScooterId(scooter.id)
+      setCodeForTrip(code)
       selectScooter(scooter)
       const hasPosition = scooter.latitude != null && scooter.longitude != null &&
         !(scooter.latitude === 0 && scooter.longitude === 0)
@@ -524,12 +527,13 @@ export default function MapScreen() {
         <View style={styles.modalOverlay}>
           <View style={[styles.modalCard, Shadow.card]}>
             <Text style={styles.modalTitle}>Ingresa el código del scooter</Text>
-            <Text style={styles.modalBody}>Encuéntralo en el manubrio.</Text>
+            <Text style={styles.modalBody}>Es el número que aparece en el scooter. Por ejemplo: 5.</Text>
             <Input
               value={unlockCode}
               onChangeText={(t) => { setUnlockCode(t); setTripError(null); clearUnlockError() }}
-              placeholder="EWOOD-XXXX"
-              autoCapitalize="characters"
+              placeholder="Ej: 5"
+              keyboardType="number-pad"
+              maxLength={12}
               error={unlockError ?? undefined}
             />
             {tripError && <Text style={styles.errorText}>{tripError}</Text>}
