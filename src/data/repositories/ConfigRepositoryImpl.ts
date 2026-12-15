@@ -11,6 +11,10 @@ export class ConfigRepositoryImpl implements ConfigRepository {
         taxRate: data.pricing.tax_rate,
         currency: data.pricing.currency,
       },
+      wallet: {
+        // Backends anteriores a T-0062 no envían este bloque
+        minBalanceToRentClp: data.wallet?.min_balance_to_rent_clp ?? 1000,
+      },
       app: {
         minSupportedVersion: data.app.min_supported_version,
       },

@@ -18,7 +18,11 @@ import { Colors, Typography, Spacing, Radius, Shadow, OSM_MAP_STYLE } from '../.
 import type { Scooter, LockState } from '../../src/domain/entities'
 
 const LOGO = require('../../assets/logo-exwood.png')
-const MIN_BALANCE_FOR_BANNER = 1000
+// Radio (en dp) alrededor de un pin dentro del cual un toque en el mapa cuenta
+// como toque en el scooter, y ventana en la que se ignora el toque del mapa
+// que llega junto con el del pin (T-0078).
+const MARKER_TAP_RADIUS_DP = 40
+const MARKER_TAP_GUARD_MS = 600
 
 function formatDuration(seconds: number) {
   const m = Math.floor(seconds / 60).toString().padStart(2, '0')
@@ -29,6 +33,8 @@ function formatDuration(seconds: number) {
 export default function MapScreen() {
   const router = useRouter()
   const cameraRef = useRef<MapLibreGL.Camera>(null)
+  const mapRef = useRef<MapLibreGL.MapViewRef>(null)
+  const lastMarkerPressRef = useRef(0)
   const { scooters, selectedScooter, selectedCity, loadCities, loadScooters, selectScooter, isUnlocking, unlockError, clearUnlockError, updateScooterFromSocket } = useScooterStore()
   const {
     startTrip, checkActiveTrip,
@@ -57,7 +63,8 @@ export default function MapScreen() {
 
   const initial = user?.name?.[0]?.toUpperCase() ?? '?'
   const totalPrice = calculateTripCost(elapsed, pricing).total
-  const showLowBalanceBanner = !activeTrip && balance < MIN_BALANCE_FOR_BANNER
+  const minBalanceToRent = useConfigStore(s => s.config.wallet.minBalanceToRentClp)
+  const showLowBalanceBanner = !activeTrip && balance < minBalanceToRent
 
   useEffect(() => {
     MapLibreGL.setAccessToken(null)
@@ -204,6 +211,7 @@ export default function MapScreen() {
   function handleMarkerPress(scooter: Scooter) {
     if (activeTrip) return
     if (scooter.status !== 'available') return
+    lastMarkerPressRef.current = Date.now()
     selectScooter(scooter)
     if (scooter.longitude != null && scooter.latitude != null) {
       cameraRef.current?.setCamera({
@@ -212,6 +220,48 @@ export default function MapScreen() {
         animationDuration: 500,
       })
     }
+  }
+
+  // Solo scooters disponibles con GPS válido. Coords (0,0) significan que el
+  // firmware aún no logró fix: no queremos pintar un pin en el ecuador.
+  const visibleScooters = activeTrip ? [] : scooters.filter(s =>
+    s.status === 'available' &&
+    s.latitude != null && s.longitude != null &&
+    !(s.latitude === 0 && s.longitude === 0)
+  )
+
+  // Toque en el mapa (T-0078). En algunos Android el toque sobre un pin no
+  // llega al Pressable del MarkerView, o llega también al mapa y cerraba la
+  // ficha recién abierta. Por eso el mapa resuelve el toque por cercanía:
+  // si cae sobre un pin, selecciona ese scooter; si no, cierra la ficha.
+  async function handleMapPress(feature: GeoJSON.Feature) {
+    if (activeTrip) return
+    if (Date.now() - lastMarkerPressRef.current < MARKER_TAP_GUARD_MS) return
+
+    const tapped = await findScooterAtTap(feature)
+    if (Date.now() - lastMarkerPressRef.current < MARKER_TAP_GUARD_MS) return
+    if (tapped) handleMarkerPress(tapped)
+    else selectScooter(null)
+  }
+
+  async function findScooterAtTap(feature: GeoJSON.Feature): Promise<Scooter | null> {
+    if (feature.geometry?.type !== 'Point' || visibleScooters.length === 0) return null
+    const [lng, lat] = feature.geometry.coordinates
+    let zoom = 13
+    try { zoom = (await mapRef.current?.getZoom()) ?? zoom } catch {}
+    // Metros por dp a este zoom (teselas de 512 px, como usa MapLibre).
+    const metersPerDp = (78271.517 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom)
+    const maxMeters = MARKER_TAP_RADIUS_DP * metersPerDp
+
+    let best: Scooter | null = null
+    let bestDist = Infinity
+    for (const s of visibleScooters) {
+      const dy = (s.latitude! - lat) * 111320
+      const dx = (s.longitude! - lng) * 111320 * Math.cos((lat * Math.PI) / 180)
+      const d = Math.sqrt(dx * dx + dy * dy)
+      if (d < bestDist) { best = s; bestDist = d }
+    }
+    return bestDist <= maxMeters ? best : null
   }
 
   if (locationDenied) return (
@@ -226,9 +276,10 @@ export default function MapScreen() {
   return (
     <View style={styles.container}>
       <MapLibreGL.MapView
+        ref={mapRef}
         style={StyleSheet.absoluteFill}
         mapStyle={OSM_MAP_STYLE}
-        onPress={() => !activeTrip && selectScooter(null)}
+        onPress={handleMapPress}
         logoEnabled={false}
         attributionEnabled
         attributionPosition={{ bottom: 8, right: 8 }}
@@ -249,22 +300,14 @@ export default function MapScreen() {
           </MapLibreGL.PointAnnotation>
         )}
 
-        {/* Solo mostramos scooters disponibles con GPS válido. Coords (0,0)
-           significan que el firmware aún no logró fix — no queremos pintar
-           un pin en el ecuador. El backend ya filtra por status=available. */}
-        {!activeTrip && scooters
-          .filter(s =>
-            s.status === 'available' &&
-            s.latitude != null && s.longitude != null &&
-            !(s.latitude === 0 && s.longitude === 0)
-          )
+        {visibleScooters
           .map((s) => (
             <MapLibreGL.MarkerView
               key={`scooter-${s.id}`}
               id={`scooter-${s.id}`}
               coordinate={[s.longitude!, s.latitude!]}
             >
-              <Pressable onPress={() => handleMarkerPress(s)} style={styles.markerContainer}>
+              <Pressable onPress={() => handleMarkerPress(s)} hitSlop={12} style={styles.markerContainer}>
                 <Icon name="scooter-map" size={44} />
                 <View style={styles.batteryPill}>
                   <Text style={styles.batteryText}>{s.batteryLevel}%</Text>

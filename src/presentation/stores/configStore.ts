@@ -12,6 +12,9 @@ const DEFAULT_CONFIG: Config = {
     taxRate: 0.19,
     currency: 'CLP',
   },
+  wallet: {
+    minBalanceToRentClp: 1000,
+  },
   app: {
     minSupportedVersion: '1.0.0',
   },

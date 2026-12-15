@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native'
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router'
 import { useWalletStore } from '../../../src/presentation/stores/walletStore'
+import { useConfigStore } from '../../../src/presentation/stores/configStore'
 import { Colors, Typography, Spacing, Radius } from '../../../constants'
 
 function formatCLP(n: number) {
@@ -20,6 +21,7 @@ export default function WalletScreen() {
   const params = useLocalSearchParams<{ negativeBalance?: string }>()
   const { balance, canRent, transactions, isLoading, loadWallet } = useWalletStore()
 
+  const minBalanceToRent = useConfigStore(s => s.config.wallet.minBalanceToRentClp)
   const showNegativeBanner = params.negativeBalance === '1' || !canRent
 
   useFocusEffect(
@@ -38,7 +40,9 @@ export default function WalletScreen() {
       {showNegativeBanner && (
         <View style={styles.negativeBanner}>
           <Text style={styles.negativeBannerText}>
-            Tu saldo está en negativo. Recarga para poder arrendar de nuevo.
+            {balance < 0
+              ? 'Tu saldo está en negativo. Recarga para poder arrendar de nuevo.'
+              : `Necesitas al menos ${formatCLP(minBalanceToRent)} de saldo para arrendar. Recarga para continuar.`}
           </Text>
         </View>
       )}
