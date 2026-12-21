@@ -29,7 +29,13 @@
   "submit": {
     "production": {
       "android": {
-        "track": "internal"
+        "track": "alpha",
+        "serviceAccountKeyPath": "/home/tecob/.google-keys/ewood-play.json"
+      },
+      "ios": {
+        "appleId": "contacto@exwood.cl",
+        "ascAppId": "6812197663",
+        "appleTeamId": "GX4X57FADA"
       }
     }
   }
