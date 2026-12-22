@@ -1,5 +1,8 @@
 export type TripStatus = 'active' | 'completed' | 'cancelled'
 
+/** Respuesta a "¿Volverá a usar el scooter?" al terminar el viaje (T-0074). */
+export type ReuseIntent = 'within_1h' | 'tomorrow' | 'no_pickup'
+
 export interface Trip {
   id: number
   scooterId: number

@@ -15,6 +15,9 @@ export class ConfigRepositoryImpl implements ConfigRepository {
         // Backends anteriores a T-0062 no envían este bloque
         minBalanceToRentClp: data.wallet?.min_balance_to_rent_clp ?? 1000,
       },
+      support: {
+        whatsapp: data.support?.whatsapp || undefined,
+      },
       app: {
         minSupportedVersion: data.app.min_supported_version,
       },

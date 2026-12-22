@@ -1,10 +1,26 @@
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Alert } from 'react-native'
+import { useState } from 'react'
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useTripStore } from '../../src/presentation/stores/tripStore'
 import { useAuthStore } from '../../src/presentation/stores/authStore'
+import { useConfigStore } from '../../src/presentation/stores/configStore'
+import { TripRepositoryImpl } from '../../src/data/repositories/TripRepositoryImpl'
+import { openSupportWhatsApp } from '../../src/presentation/support'
+import type { ReuseIntent } from '../../src/domain/entities'
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants'
 
 const LOGO = require('../../assets/logo-exwood.png')
+
+const tripRepo = new TripRepositoryImpl()
+
+// Opciones de "¿Volverá a usar el scooter?" (T-0074). Textos y estilo según
+// la especificación de Exwood del 09/12/2026.
+const REUSE_OPTIONS: { intent: ReuseIntent; label: string; icon: string }[] = [
+  { intent: 'within_1h', label: 'Sí, dentro de 1 hora', icon: '🕒' },
+  { intent: 'tomorrow', label: 'Sí, lo devolveré mañana', icon: '🕒' },
+  { intent: 'no_pickup', label: 'No, pueden retirarlo', icon: '🚚' },
+]
+const EXWOOD_GREEN = '#B6E434'
 
 function formatDateTime(iso?: string) {
   if (!iso) return '-'
@@ -33,16 +49,29 @@ export default function SummaryScreen() {
   const minutesCharged = lastSummary?.minutesCharged
   const pricePerMinute = lastSummary?.pricePerMinute
   const hasBreakdown = total > 0 && minutesCharged != null && pricePerMinute != null
-  const pendingPayment = total > 0 && !trip?.costAmount
+  const supportWhatsApp = useConfigStore(s => s.config.support.whatsapp)
 
-  function handlePay() {
-    // TODO: integrar con flow de pago de MercadoPago — generar preference para este trip.
-    // Por ahora simulamos exito y vamos a payment-result.
-    Alert.alert(
-      'Procesando pago',
-      'El pago por viaje aún no está conectado a MercadoPago. Vamos a simular un pago exitoso.',
-      [{ text: 'OK', onPress: () => router.push({ pathname: '/(app)/payment-result', params: { status: 'success' } }) }]
-    )
+  const [savingIntent, setSavingIntent] = useState<ReuseIntent | null>(null)
+  const [intentError, setIntentError] = useState<string | null>(null)
+
+  // Tocar una opción guarda la respuesta y vuelve al mapa. No hay botón de
+  // cierre aparte; "Volver" sale sin responder (queda "sin respuesta").
+  async function handleReuseIntent(intent: ReuseIntent) {
+    if (!trip || savingIntent) return
+    setSavingIntent(intent)
+    setIntentError(null)
+    try {
+      await tripRepo.setReuseIntent(trip.id, intent)
+      router.replace('/(app)/map')
+    } catch {
+      setIntentError('No pudimos guardar tu respuesta. Revisa tu conexión e intenta de nuevo.')
+      setSavingIntent(null)
+    }
+  }
+
+  function handleReportProblem() {
+    const detail = trip ? ` con mi viaje #${trip.id}${trip.scooterCode ? ` (scooter ${trip.scooterCode})` : ''}` : ''
+    openSupportWhatsApp(supportWhatsApp, `Hola, tuve un problema${detail}: `)
   }
 
   return (
@@ -105,19 +134,37 @@ export default function SummaryScreen() {
           />
         </View>
 
-        <View style={styles.divider} />
-      </ScrollView>
+        {trip && (
+          <View style={styles.reuseCard}>
+            <Text style={styles.reuseTitle}>¿Volverá a usar el scooter?</Text>
+            <Text style={styles.reuseBody}>
+              Indíquenos si volverá a usarlo para saber si lo dejamos disponible o si lo retiramos para devolverlo a su punto de estacionamiento.
+            </Text>
+            {REUSE_OPTIONS.map(opt => {
+              const selected = savingIntent === opt.intent
+              return (
+                <TouchableOpacity
+                  key={opt.intent}
+                  style={[styles.reuseOption, selected && styles.reuseOptionSelected]}
+                  onPress={() => handleReuseIntent(opt.intent)}
+                  disabled={savingIntent !== null}
+                >
+                  <Text style={styles.reuseOptionIcon}>{opt.icon}</Text>
+                  <Text style={styles.reuseOptionText}>{opt.label}</Text>
+                  {selected && <ActivityIndicator color={EXWOOD_GREEN} size="small" />}
+                </TouchableOpacity>
+              )
+            })}
+            {intentError && <Text style={styles.reuseError}>{intentError}</Text>}
+          </View>
+        )}
 
-      <View style={styles.footer}>
-        <TouchableOpacity
-          style={[styles.btn, total > 0 ? styles.btnPay : styles.btnBack]}
-          onPress={total > 0 && pendingPayment ? handlePay : () => router.replace('/(app)/map')}
-        >
-          <Text style={[styles.btnText, total > 0 && pendingPayment ? styles.btnPayText : styles.btnBackText]}>
-            {total > 0 && pendingPayment ? 'Pagar Ahora' : 'Volver al Mapa'}
-          </Text>
-        </TouchableOpacity>
-      </View>
+        {supportWhatsApp && (
+          <TouchableOpacity onPress={handleReportProblem} style={styles.reportLink}>
+            <Text style={styles.reportLinkText}>¿Tuviste un problema con este viaje? Escríbenos por WhatsApp</Text>
+          </TouchableOpacity>
+        )}
+      </ScrollView>
     </View>
   )
 }
@@ -148,7 +195,7 @@ const styles = StyleSheet.create({
   },
   avatarText: { fontSize: 16, fontWeight: Typography.weight.bold, color: Colors.green[500] },
 
-  scroll: { padding: Spacing.lg, paddingBottom: 120, gap: Spacing.lg },
+  scroll: { padding: Spacing.lg, paddingBottom: 48, gap: Spacing.lg },
   title: { fontSize: Typography.size['2xl'], fontWeight: Typography.weight.bold, color: Colors.white[100] },
 
   routeBox: {
@@ -175,15 +222,22 @@ const styles = StyleSheet.create({
   valueBold: { fontWeight: Typography.weight.bold },
   divider: { height: 1, backgroundColor: Colors.white[10] },
 
-  footer: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    padding: Spacing.lg, paddingBottom: 48,
-    backgroundColor: Colors.bg.primary,
+// Tarjeta de la pregunta: medidas y colores de la especificación
+  reuseCard: {
+    backgroundColor: '#161617', borderColor: '#2E2E30', borderWidth: 1, borderRadius: 20,
+    padding: 16, gap: 10,
   },
-  btn: { borderRadius: Radius.pill, paddingVertical: 18, alignItems: 'center' },
-  btnPay: { backgroundColor: Colors.green[500] },
-  btnBack: { backgroundColor: Colors.bg.elevated },
-  btnText: { fontSize: Typography.size.md, fontWeight: Typography.weight.bold },
-  btnPayText: { color: Colors.bg.primary },
-  btnBackText: { color: Colors.white[100] },
+  reuseTitle: { fontSize: 18, fontWeight: Typography.weight.bold, color: '#F4F7EA' },
+  reuseBody: { fontSize: 12.5, lineHeight: 18, color: '#A9AAA6', marginBottom: 4 },
+  reuseOption: {
+    minHeight: 44, borderRadius: 12, borderWidth: 1, borderColor: '#4A4A4D',
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14,
+  },
+  reuseOptionSelected: { borderColor: EXWOOD_GREEN, backgroundColor: 'rgba(182,228,52,0.14)' },
+  reuseOptionIcon: { fontSize: 16 },
+  reuseOptionText: { flex: 1, fontSize: 15, color: '#F4F7EA' },
+  reuseError: { fontSize: Typography.size.sm, color: Colors.red[500] },
+
+  reportLink: { alignItems: 'center', paddingVertical: Spacing.sm },
+  reportLinkText: { fontSize: Typography.size.sm, color: Colors.white[60], textDecorationLine: 'underline' },
 })

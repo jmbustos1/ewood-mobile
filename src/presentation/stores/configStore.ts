@@ -15,6 +15,7 @@ const DEFAULT_CONFIG: Config = {
   wallet: {
     minBalanceToRentClp: 1000,
   },
+  support: {},
   app: {
     minSupportedVersion: '1.0.0',
   },

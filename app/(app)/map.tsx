@@ -9,6 +9,7 @@ import { useWalletStore } from '../../src/presentation/stores/walletStore'
 import { useAuthStore } from '../../src/presentation/stores/authStore'
 import { useConfigStore } from '../../src/presentation/stores/configStore'
 import { calculateTripCost } from '../../src/domain/usecases/calculateTripCost'
+import { openSupportWhatsApp } from '../../src/presentation/support'
 import { useScooterSocket, type ScooterUpdate } from '../../src/data/realtime/useScooterSocket'
 import { Input } from '../../src/presentation/components/Input'
 import { Button } from '../../src/presentation/components/Button'
@@ -92,6 +93,7 @@ export default function MapScreen() {
   const initial = user?.name?.[0]?.toUpperCase() ?? '?'
   const totalPrice = calculateTripCost(elapsed, pricing).total
   const minBalanceToRent = useConfigStore(s => s.config.wallet.minBalanceToRentClp)
+  const supportWhatsApp = useConfigStore(s => s.config.support.whatsapp)
   const showLowBalanceBanner = !activeTrip && balance < minBalanceToRent
 
   useEffect(() => {
@@ -221,6 +223,20 @@ export default function MapScreen() {
     return null
   }
 
+  // Error al iniciar un arriendo, con acceso directo a soporte por WhatsApp
+  // si hay número configurado (T-0076).
+  function showStartError(error: string) {
+    const scooterCode = selectedScooter?.code
+    const buttons: { text: string; onPress?: () => void }[] = [{ text: 'OK' }]
+    if (supportWhatsApp) {
+      buttons.unshift({
+        text: 'Avisar por WhatsApp',
+        onPress: () => { openSupportWhatsApp(supportWhatsApp, `Hola, no pude arrendar${scooterCode ? ` el scooter ${scooterCode}` : ''}: ${error} `) },
+      })
+    }
+    Alert.alert('No se pudo iniciar el arriendo', error, buttons)
+  }
+
   // Flujo desde el mapa: pide el código en el modal antes de iniciar.
   async function handleUnlock() {
     if (!selectedScooter || !unlockCode.trim()) return
@@ -236,7 +252,7 @@ export default function MapScreen() {
     setStartingByCode(true)
     const error = await startSelectedTrip(codeForTrip)
     setStartingByCode(false)
-    if (error) Alert.alert('No se pudo iniciar el arriendo', error)
+    if (error) showStartError(error)
   }
 
   async function handleCodeSubmit() {

@@ -1,5 +1,5 @@
 import type { TripRepository, EndTripParams } from '../../domain/repositories'
-import type { Trip, TripSummary } from '../../domain/entities'
+import type { Trip, TripSummary, ReuseIntent } from '../../domain/entities'
 import { apiClient } from '../api/apiClient'
 
 export class TripRepositoryImpl implements TripRepository {
@@ -26,6 +26,10 @@ export class TripRepositoryImpl implements TripRepository {
       taxRate: data.tax_rate,
       total: data.total ?? data.cost,
     }
+  }
+
+  async setReuseIntent(tripId: number, intent: ReuseIntent): Promise<void> {
+    await apiClient.patch(`/api/trips/${tripId}/reuse-intent`, { intent })
   }
 
   async getActiveTrip(): Promise<Trip | null> {

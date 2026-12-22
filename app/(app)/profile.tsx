@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Modal, ScrollView } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useAuthStore } from '../../src/presentation/stores/authStore'
+import { useConfigStore } from '../../src/presentation/stores/configStore'
+import { openSupportWhatsApp } from '../../src/presentation/support'
 import { Icon, type IconName } from '../../src/presentation/components/Icon'
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants'
 
@@ -26,6 +28,7 @@ function MenuRow({ icon, label, onPress, danger }: MenuRowProps) {
 export default function ProfileScreen() {
   const router = useRouter()
   const { user, logout } = useAuthStore()
+  const supportWhatsApp = useConfigStore(s => s.config.support.whatsapp)
   const [showDeleteModal, setShowDeleteModal] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
@@ -69,8 +72,11 @@ export default function ProfileScreen() {
           <MenuRow icon="key" label="Cambiar Contraseña" onPress={() => router.push('/(app)/change-password')} />
           <MenuRow
             icon="chat-dots"
-            label="Ayuda"
-            onPress={() => Alert.alert('Soporte', 'Escribinos a contacto@exwood.cl y te respondemos a la brevedad.')}
+            label="Ayuda y reclamos"
+            onPress={async () => {
+              const opened = await openSupportWhatsApp(supportWhatsApp, 'Hola, necesito ayuda con la app de Exwood: ')
+              if (!opened) Alert.alert('Soporte', 'Escríbenos a contacto@exwood.cl y te responderemos a la brevedad.')
+            }}
           />
           <MenuRow icon="info" label="Acerca" onPress={() => router.push('/(app)/about')} />
           <MenuRow icon="user-x" label="Eliminar Cuenta" danger onPress={() => setShowDeleteModal(true)} />
