@@ -6,6 +6,7 @@ import { useAuthStore } from '../../src/presentation/stores/authStore'
 import { useConfigStore } from '../../src/presentation/stores/configStore'
 import { TripRepositoryImpl } from '../../src/data/repositories/TripRepositoryImpl'
 import { openSupportWhatsApp } from '../../src/presentation/support'
+import { Icon, type IconName } from '../../src/presentation/components/Icon'
 import type { ReuseIntent } from '../../src/domain/entities'
 import { Colors, Typography, Spacing, Radius, Shadow } from '../../constants'
 
@@ -15,10 +16,10 @@ const tripRepo = new TripRepositoryImpl()
 
 // Opciones de "¿Volverá a usar el scooter?" (T-0074). Textos y estilo según
 // la especificación de Exwood del 09/12/2026.
-const REUSE_OPTIONS: { intent: ReuseIntent; label: string; icon: string }[] = [
-  { intent: 'within_1h', label: 'Sí, dentro de 1 hora', icon: '🕒' },
-  { intent: 'tomorrow', label: 'Sí, lo devolveré mañana', icon: '🕒' },
-  { intent: 'no_pickup', label: 'No, pueden retirarlo', icon: '🚚' },
+const REUSE_OPTIONS: { intent: ReuseIntent; label: string; icon: IconName }[] = [
+  { intent: 'within_1h', label: 'Sí, dentro de 1 hora', icon: 'clock-tag' },
+  { intent: 'tomorrow', label: 'Sí, lo devolveré mañana', icon: 'clock-tag' },
+  { intent: 'no_pickup', label: 'No, pueden retirarlo', icon: 'truck' },
 ]
 const EXWOOD_GREEN = '#B6E434'
 
@@ -149,7 +150,7 @@ export default function SummaryScreen() {
                   onPress={() => handleReuseIntent(opt.intent)}
                   disabled={savingIntent !== null}
                 >
-                  <Text style={styles.reuseOptionIcon}>{opt.icon}</Text>
+                  <Icon name={opt.icon} size={20} color={EXWOOD_GREEN} />
                   <Text style={styles.reuseOptionText}>{opt.label}</Text>
                   {selected && <ActivityIndicator color={EXWOOD_GREEN} size="small" />}
                 </TouchableOpacity>
@@ -234,7 +235,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14,
   },
   reuseOptionSelected: { borderColor: EXWOOD_GREEN, backgroundColor: 'rgba(182,228,52,0.14)' },
-  reuseOptionIcon: { fontSize: 16 },
   reuseOptionText: { flex: 1, fontSize: 15, color: '#F4F7EA' },
   reuseError: { fontSize: Typography.size.sm, color: Colors.red[500] },
 
